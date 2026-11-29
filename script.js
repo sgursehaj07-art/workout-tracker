@@ -1,6 +1,7 @@
 const STORAGE_KEY = "gursehajWorkoutTracker_v3";
 const PRE_RESTORE_KEY = "gursehajWorkoutTracker_preRestore_v5";
 const APP_VERSION = 6;
+const CARDIO_TYPES = ["Treadmill","Outdoor Run","StairMaster","Bike","Other"];
 const BACKUP_REMINDER_DAYS = 7;
 const BACKUP_REMINDER_WORKOUTS = 3;
 
@@ -139,7 +140,7 @@ function currentTemplate(){ return appData.templates.find(t=>t.id===currentTempl
 function templateByName(name){ return appData.templates.find(t=>t.name.toLowerCase()===String(name||"").toLowerCase())||null; }
 
 function freshDraft(template){
-  return {templateId:template.id,workoutType:template.name,date:todayValue(),bodyWeight:"",location:preferredLocation(),sessionNote:"",overallWorkoutNote:"",excludeFromPR:false,cardioPosition:template.cardioPosition||0,cardio:{type:template.cardioDefault||"Treadmill",calories:"",distance:"",time:"",pace:"",speed:"",feetClimbed:"",steps:"",spm:"",note:""},exercises:template.exerciseIds.map(id=>{const e=getExercise(id); return {exerciseId:id,name:e?.name||"Exercise",note:"",excludeFromPR:false,sets:[emptySet()]};}),existingWorkoutId:null,savedAt:null};
+  return {templateId:template.id,workoutType:template.name,date:todayValue(),bodyWeight:"",location:preferredLocation(),sessionNote:"",overallWorkoutNote:"",excludeFromPR:false,cardioPosition:template.cardioPosition||0,cardioEnabled:Boolean(template.cardio),cardio:{type:template.cardioDefault||"Treadmill",calories:"",distance:"",time:"",pace:"",speed:"",feetClimbed:"",steps:"",spm:"",note:""},exercises:template.exerciseIds.map(id=>{const e=getExercise(id); return {exerciseId:id,name:e?.name||"Exercise",note:"",excludeFromPR:false,sets:[emptySet()]};}),existingWorkoutId:null,savedAt:null};
 }
 function normalizeDraft(template,stored){
   if(!stored) return freshDraft(template);
@@ -150,13 +151,13 @@ function normalizeDraft(template,stored){
   }
   if(!draftHasData(stored) && !stored.manualDate && !stored.existingWorkoutId) stored={...stored,date:todayValue()};
   const blank=freshDraft(template);
-  return {...blank,...stored,templateId:template.id,workoutType:template.name,cardio:{...blank.cardio,...(stored.cardio||{})},exercises:Array.isArray(stored.exercises)&&stored.exercises.length?stored.exercises.map(ex=>normalizeExerciseRecord(ex)):blank.exercises};
+  return {...blank,...stored,templateId:template.id,workoutType:template.name,cardio:{...blank.cardio,...(stored.cardio||{})},exercises:Array.isArray(stored.exercises)?stored.exercises.map(ex=>normalizeExerciseRecord(ex)):blank.exercises};
 }
 function syncDraftToTemplateStructure(template,stored){
   const draft=normalizeDraft(template,stored);
   const existing=new Map((draft.exercises||[]).map(ex=>{const n=normalizeExerciseRecord(ex);return [n.exerciseId,n];}));
   draft.exercises=(template.exerciseIds||[]).map(id=>existing.get(id)||(()=>{const e=getExercise(id);return {exerciseId:id,name:e?.name||"Exercise",note:"",excludeFromPR:false,sets:[emptySet()]};})());
-  draft.cardioPosition=template.cardioPosition||0;draft.cardio.type=template.cardioDefault||"Treadmill";
+  draft.cardioPosition=template.cardioPosition||0;draft.cardioEnabled=Boolean(template.cardio);draft.cardio.type=template.cardioDefault||"Treadmill";
   return draft;
 }
 function normalizeExerciseRecord(ex){
@@ -194,7 +195,7 @@ function renderDraft(){
   if(!currentDraft) return; const t=currentTemplate(); if(!t) return;
   sessionArea.classList.remove("hidden"); saveDock.classList.remove("hidden"); currentWorkoutTitle.textContent=t.name;
   workoutDate.value=currentDraft.date||todayValue(); bodyWeight.value=currentDraft.bodyWeight||""; sessionLocation.value=currentDraft.location||""; sessionNote.value=currentDraft.sessionNote||""; overallWorkoutNote.value=currentDraft.overallWorkoutNote||""; countWorkoutForPr.checked=!currentDraft.excludeFromPR;
-  const showCardio=t.cardio||Object.entries(currentDraft.cardio||{}).some(([k,v])=>k!=="type"&&normText(v));
+  const showCardio=(currentDraft.cardioEnabled??t.cardio)||Object.entries(currentDraft.cardio||{}).some(([k,v])=>k!=="type"&&normText(v));
   cardioSection.classList.toggle("hidden",!showCardio);
   const c=currentDraft.cardio||{}; cardioType.value=c.type||"Treadmill"; calories.value=c.calories||""; distance.value=c.distance||""; cardioTime.value=c.time||""; pace.value=c.pace||""; speed.value=c.speed||""; feetClimbed.value=c.feetClimbed||""; steps.value=c.steps||""; spm.value=c.spm||""; cardioNote.value=c.note||"";
   cardioSection.remove(); exerciseList.innerHTML=""; (currentDraft.exercises||[]).forEach((ex,i)=>exerciseList.appendChild(createExerciseCard(ex,i)));
@@ -204,7 +205,7 @@ function renderDraft(){
 }
 
 const cardioTools=document.createElement("div");cardioTools.className="exercise-tools cardio-tools";
-for(const [label,action] of [["Move to first",()=>exerciseList.prepend(cardioSection)],["Move to last",()=>exerciseList.append(cardioSection)]]){const b=iconButton(label==="Move to first"?"⇈":"⇊",label);b.addEventListener("click",()=>{action();queueAutosave();renderExerciseJumpNav();});cardioTools.appendChild(b);}
+for(const [label,dir] of [["Move up",-1],["Move down",1]]){const b=iconButton(dir<0?"↑":"↓",label);b.addEventListener("click",()=>moveExerciseCard(cardioSection,dir));cardioTools.appendChild(b);}
 cardioSection.querySelector(".card-title").appendChild(cardioTools);
 function trackingPlaceholder(exerciseId,name){
   const mode=getExercise(exerciseId)?.tracking||inferTracking(name);
@@ -221,7 +222,7 @@ function createExerciseCard(exercise,index){
   const title=document.createElement("h3"); title.textContent=ex.name||getExercise(ex.exerciseId)?.name||"Exercise";
   const tools=document.createElement("div"); tools.className="exercise-tools";
   const edit=iconButton("✎","Edit exercise"),up=iconButton("↑","Move up"),down=iconButton("↓","Move down"),remove=iconButton("×","Remove exercise");remove.classList.add("remove-button");
-  const first=iconButton("⇈","Move to first"),last=iconButton("⇊","Move to last");first.addEventListener("click",()=>{exerciseList.prepend(card);queueAutosave();renderExerciseJumpNav();});last.addEventListener("click",()=>{exerciseList.append(card);queueAutosave();renderExerciseJumpNav();});tools.append(edit,first,up,down,last,remove);head.append(title,tools);
+  tools.append(edit,up,down,remove);head.append(title,tools);
   const name=document.createElement("input");name.type="text";name.className="exercise-name";name.value=ex.name||"";name.placeholder="Exercise name";name.readOnly=true;name.setAttribute("aria-label","Exercise name");
   const note=document.createElement("textarea"); note.className="exercise-note"; note.value=ex.note||""; note.placeholder="Exercise note — form, machine setup, reminder...";
   const toggle=document.createElement("label"); toggle.className="toggle-row"; toggle.innerHTML=`<input class="pr-toggle" type="checkbox" ${ex.excludeFromPR?"":"checked"}><span>Count this exercise toward PRs</span>`;
@@ -472,7 +473,7 @@ function renderBestSoFar(){
   cards.forEach(card=>{const id=card.dataset.exerciseId,name=normText(card.querySelector(".exercise-name")?.value);if(!name)return;const best=bestForExercise(id,name,loc,currentDraft?.existingWorkoutId||null,currentWorkoutType);if(!best)return;count++;
     const row=document.createElement("div");row.className="best-row";const n=document.createElement("span");n.className="best-name";n.textContent=name;const v=document.createElement("span");v.className="best-value";v.textContent=best.display;const d=document.createElement("span");d.className="best-date";d.textContent=best.workout?.date?formatDate(best.workout.date,true):(best.legacySeed?"baseline":"");row.append(n,v,d);bestSoFarList.appendChild(row);
   });
-  if(currentTemplate()?.cardio){cardioBestRows(loc,currentDraft?.existingWorkoutId||null).forEach(x=>{count++;const row=document.createElement("div");row.className="best-row";row.innerHTML=`<span class="best-name">${escapeHtml(x.name)}</span><span class="best-value">${escapeHtml(x.display)}</span><span class="best-date">${x.workout?.date?escapeHtml(formatDate(x.workout.date,true)):""}</span>`;bestSoFarList.appendChild(row);});}
+  if(!cardioSection.classList.contains("hidden")){cardioBestRows(loc,currentDraft?.existingWorkoutId||null).forEach(x=>{count++;const row=document.createElement("div");row.className="best-row";row.innerHTML=`<span class="best-name">${escapeHtml(x.name)}</span><span class="best-value">${escapeHtml(x.display)}</span><span class="best-date">${x.workout?.date?escapeHtml(formatDate(x.workout.date,true)):""}</span>`;bestSoFarList.appendChild(row);});}
   if(!count){const e=document.createElement("div");e.className="best-empty";e.textContent=loc?`No PR data at ${loc} yet.`:"Log a workout to start building PRs.";bestSoFarList.appendChild(e);}
 }
 
@@ -489,12 +490,16 @@ function collectDraft(){
     sets:[...card.querySelectorAll(".set-card")].map(sc=>({entry:normText(sc.querySelector(".set-entry")?.value),note:normText(sc.querySelector(".set-note")?.value)}))
   }));
   const rawLocation=normText(sessionLocation.value),canonicalLocation=canonicalManagedLocation(rawLocation)||rawLocation;
-  return {...currentDraft,templateId:currentTemplateId,workoutType:currentTemplate()?.name||currentWorkoutType,date:workoutDate.value||todayValue(),bodyWeight:normText(bodyWeight.value),location:canonicalLocation,sessionNote:normText(sessionNote.value),overallWorkoutNote:normText(overallWorkoutNote.value),excludeFromPR:!countWorkoutForPr.checked,cardioPosition:[...exerciseList.children].indexOf(cardioSection),cardio:{type:cardioType.value||"Treadmill",calories:normText(calories.value),distance:normText(distance.value),time:normText(cardioTime.value),pace:normText(pace.value),speed:normText(speed.value),feetClimbed:normText(feetClimbed.value),steps:normText(steps.value),spm:normText(spm.value),note:normText(cardioNote.value)},exercises};
+  return {...currentDraft,templateId:currentTemplateId,workoutType:currentTemplate()?.name||currentWorkoutType,date:workoutDate.value||todayValue(),bodyWeight:normText(bodyWeight.value),location:canonicalLocation,sessionNote:normText(sessionNote.value),overallWorkoutNote:normText(overallWorkoutNote.value),excludeFromPR:!countWorkoutForPr.checked,cardioPosition:[...exerciseList.children].indexOf(cardioSection),cardioEnabled:!cardioSection.classList.contains("hidden"),cardio:{type:cardioType.value||"Treadmill",calories:normText(calories.value),distance:normText(distance.value),time:normText(cardioTime.value),pace:normText(pace.value),speed:normText(speed.value),feetClimbed:normText(feetClimbed.value),steps:normText(steps.value),spm:normText(spm.value),note:normText(cardioNote.value)},exercises};
 }
 function saveCurrentDraft(){clearTimeout(autosaveTimer);if(!currentTemplateId||!currentDraft)return;const d=collectDraft();if(!d)return;currentDraft=d;appData.drafts[currentTemplateId]=d;saveAppData();}
 function queueAutosave(){topSaveStatus.textContent=navigator.onLine?"Saving…":"Offline · saving";clearTimeout(autosaveTimer);autosaveTimer=setTimeout(()=>{saveCurrentDraft();topSaveStatus.textContent=navigator.onLine?"Saved":"Offline · saved";},250);}
 workoutDate.addEventListener("change",()=>{if(currentDraft)currentDraft.manualDate=true;});
-$("todayButton").addEventListener("click",()=>{workoutDate.value=todayValue();if(currentDraft)currentDraft.manualDate=false;saveCurrentDraft();});
+$("todayButton").addEventListener("click",()=>{
+  workoutDate.blur();workoutDate.value=todayValue();
+  if(currentDraft){currentDraft.date=workoutDate.value;currentDraft.manualDate=false;saveCurrentDraft();}
+  showToast(`Date set to ${formatDate(workoutDate.value,true)}.`);
+});
 [workoutDate,bodyWeight,sessionNote,overallWorkoutNote,countWorkoutForPr,cardioType,calories,distance,cardioTime,pace,speed,feetClimbed,steps,spm,cardioNote].forEach(el=>{el.addEventListener("input",queueAutosave);el.addEventListener("change",queueAutosave);});
 
 function latestWorkoutForTemplate(templateId,excludeId=null){const t=appData.templates.find(x=>x.id===templateId);return sortNewest(appData.workouts.filter(w=>w.id!==excludeId&&(w.templateId===templateId||(!w.templateId&&t&&w.workoutType===t.name))))[0]||null;}
@@ -591,26 +596,108 @@ function openNewWorkoutModal(){openModal(card=>{
 });}
 newWorkoutButton.addEventListener("click",openNewWorkoutModal);
 
+// Pointer-based reorder works with touch, mouse and pen. The grip is the only
+// surface that disables touch scrolling; long-press on the label opens actions.
+function attachTemplateDrag(grip,row,list,ids,onDrop){
+  let drag=null,frame=0;
+  function place(y){
+    const others=[...list.querySelectorAll('.template-exercise-row')].filter(el=>el!==row);
+    const target=others.find(el=>y<el.getBoundingClientRect().top+el.getBoundingClientRect().height/2);
+    if(target)list.insertBefore(row,target);else list.appendChild(row);
+  }
+  function tick(){
+    if(!drag?.active||!row.isConnected)return;
+    const bounds=modalCard.getBoundingClientRect(),edge=65;
+    let delta=0;
+    if(drag.y<bounds.top+edge)delta=-Math.min(16,(bounds.top+edge-drag.y)/4);
+    if(drag.y>bounds.bottom-edge)delta=Math.min(16,(drag.y-bounds.bottom+edge)/4);
+    if(delta){modalCard.scrollTop+=delta;place(drag.y);}
+    frame=requestAnimationFrame(tick);
+  }
+  grip.addEventListener('pointerdown',e=>{
+    if(!e.isPrimary||e.button!==0)return;
+    drag={id:e.pointerId,start:e.clientY,y:e.clientY,active:false};
+    list.addEventListener('pointermove',move);list.addEventListener('pointerup',up);list.addEventListener('pointercancel',cancel);list.addEventListener('lostpointercapture',cancel);
+    list.setPointerCapture(e.pointerId);
+  });
+  function move(e){
+    if(!drag||drag.id!==e.pointerId)return;
+    drag.y=e.clientY;
+    if(!drag.active&&Math.abs(drag.y-drag.start)>6){drag.active=true;row.classList.add('dragging');frame=requestAnimationFrame(tick);}
+    if(drag.active)place(drag.y);
+  }
+  function finish(e,cancelled=false){
+    if(!drag||drag.id!==e.pointerId)return;
+    const active=drag.active;drag=null;cancelAnimationFrame(frame);row.classList.remove('dragging');
+    list.removeEventListener('pointermove',move);list.removeEventListener('pointerup',up);list.removeEventListener('pointercancel',cancel);list.removeEventListener('lostpointercapture',cancel);
+    if(list.hasPointerCapture(e.pointerId))list.releasePointerCapture(e.pointerId);
+    if(active){if(!cancelled)ids.splice(0,ids.length,...[...list.querySelectorAll('.template-exercise-row')].map(el=>el.dataset.id));onDrop();}
+  }
+  const up=e=>finish(e),cancel=e=>finish(e,true);
+}
 function openTemplateEditor(templateId){const t=appData.templates.find(x=>x.id===templateId);if(!t)return;openModal(card=>{
-  modalTitle(card,`Edit ${t.name}`,"Add, remove, or reorder exercises for future workouts. Saved workout history and PRs are never deleted when you change this list.");
-  const name=makeField("Workout name","text",t.name),emoji=makeField("Emoji","text",t.emoji||"🏋️");const cardioToggle=document.createElement("label");cardioToggle.className="toggle-row";cardioToggle.innerHTML=`<input type="checkbox" ${t.cardio?"checked":""}><span>Include cardio tracking fields</span>`;card.append(name.wrap,emoji.wrap,cardioToggle);
-  const currentH=document.createElement("h3");currentH.textContent="Exercises in This Workout";card.appendChild(currentH);
-  const list=document.createElement("div");list.className="reorder-list";card.appendChild(list);let ids=[...t.exerciseIds];const cardioId="__cardio__";if(t.cardio)ids.splice(t.cardioPosition||0,0,cardioId);const cardioField=makeField("Default cardio type","select");["Treadmill","Outdoor Run","StairMaster","Bike","Other"].forEach(v=>{const o=document.createElement("option");o.value=v;o.textContent=v;cardioField.input.appendChild(o);});cardioField.input.value=t.cardioDefault||"Treadmill";card.appendChild(cardioField.wrap);let renderPicker=()=>{};
-  const renderList=()=>{list.innerHTML="";if(!ids.length){const empty=document.createElement("div");empty.className="location-empty";empty.textContent="No exercises in this workout yet.";list.appendChild(empty);return;}ids.forEach((id,i)=>{const e=id===cardioId?{name:cardioField.input.value+" (cardio)"}:getExercise(id);if(!e)return;const row=document.createElement("div");row.className="reorder-item";const grip=document.createElement("span");grip.textContent="↕";const label=document.createElement("span");label.textContent=e.name;const up=iconButton("↑","Move up"),down=iconButton("↓","Move down"),rem=iconButton("×","Remove from workout");rem.classList.add("remove");up.addEventListener("click",()=>{if(i<1)return;[ids[i-1],ids[i]]=[ids[i],ids[i-1]];renderList();});down.addEventListener("click",()=>{if(i>=ids.length-1)return;[ids[i+1],ids[i]]=[ids[i],ids[i+1]];renderList();});rem.addEventListener("click",()=>{ids.splice(i,1);if(id===cardioId)cardioToggle.querySelector("input").checked=false;renderList();renderPicker();});const first=iconButton("⇈","Move to first"),last=iconButton("⇊","Move to last");first.disabled=i===0;last.disabled=i===ids.length-1;first.addEventListener("click",()=>{ids.unshift(ids.splice(i,1)[0]);renderList();});last.addEventListener("click",()=>{ids.push(ids.splice(i,1)[0]);renderList();});const actions=document.createElement("div");actions.className="reorder-actions";actions.append(first,up,down,last,rem);row.append(grip,label,actions);list.appendChild(row);});};renderList();cardioField.input.addEventListener("change",renderList);cardioToggle.querySelector("input").addEventListener("change",e=>{ids=ids.filter(x=>x!==cardioId);if(e.target.checked)ids.unshift(cardioId);renderList();});
-  const addH=document.createElement("h3");addH.textContent="Add Existing Exercise";card.appendChild(addH);const picker=document.createElement("div");picker.className="exercise-picker";card.appendChild(picker);renderPicker=()=>{picker.innerHTML="";const available=appData.exerciseLibrary.filter(e=>!ids.includes(e.id)).sort((a,b)=>a.name.localeCompare(b.name));if(!available.length){const empty=document.createElement("div");empty.className="location-empty";empty.textContent="Every exercise in your library is already in this workout.";picker.appendChild(empty);return;}available.forEach(e=>{const b=document.createElement("button");b.type="button";b.className="library-chip";b.textContent=e.name;b.addEventListener("click",()=>{ids.push(e.id);renderList();renderPicker();});picker.appendChild(b);});};renderPicker();
-  const createH=document.createElement("h3");createH.textContent="Create & Add New Exercise";card.appendChild(createH);const newName=makeField("Exercise name","text","","e.g. Incline Dumbbell Press"),tracking=makeField("Tracking","select");[["weighted","Weight × reps"],["reps","Reps"],["time","Time"],["free","Free-form"]].forEach(([v,l])=>{const o=document.createElement("option");o.value=v;o.textContent=l;tracking.input.appendChild(o);});const createButton=document.createElement("button");createButton.type="button";createButton.className="secondary-action";createButton.textContent="＋ Create & Add Exercise";createButton.addEventListener("click",()=>{const exerciseName=normText(newName.input.value);if(!exerciseName)return showToast("Enter an exercise name first.");const existing=findExerciseByNameIn(appData.exerciseLibrary,exerciseName);const ex=existing||ensureExercise(exerciseName,tracking.input.value);if(!ids.includes(ex.id))ids.push(ex.id);newName.input.value="";renderList();renderPicker();showToast(existing?`${ex.name} added to ${t.name}.`:`${ex.name} created and added.`);});card.append(newName.wrap,tracking.wrap,createButton);
-  const note=document.createElement("p");note.className="modal-help";note.textContent="Removing an exercise here only changes future versions of this workout. Its old logs, PRs, and progress remain attached to that exercise.";card.appendChild(note);
+  modalTitle(card,`Edit ${t.name}`,"Drag the handle to reorder. Hold and release an exercise, or tap its name, for more options. Saved history and PRs stay intact.");
+  const name=makeField('Workout name','text',t.name),emoji=makeField('Emoji','text',t.emoji||'🏋️');card.append(name.wrap,emoji.wrap);
+  const currentH=document.createElement('h3');currentH.textContent='Exercises in This Workout';card.appendChild(currentH);
+  const list=document.createElement('div');list.className='reorder-list template-reorder-list';card.appendChild(list);
+  const cardioId='__cardio__',ids=[...t.exerciseIds];let cardioDefault=t.cardioDefault||'Treadmill';if(t.cardio)ids.splice(Math.max(0,t.cardioPosition||0),0,cardioId);
+  const edits=new Map();let menuId=null,editId=null,renderPicker=()=>{};
+  const labelFor=id=>id===cardioId?cardioDefault:(edits.get(id)?.name||getExercise(id)?.name||'Exercise');
+  const makeButton=(label,action,cls='')=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(cls)b.className=cls;b.addEventListener('click',action);return b;};
+  const renderList=()=>{
+    list.replaceChildren();
+    if(!ids.length){const empty=document.createElement('div');empty.className='location-empty';empty.textContent='No exercises in this workout yet.';list.appendChild(empty);return;}
+    ids.forEach((id,i)=>{
+      const row=document.createElement('div');row.className='template-exercise-row';row.dataset.id=id;
+      const remove=makeButton('−',()=>{ids.splice(ids.indexOf(id),1);menuId=editId=null;renderList();renderPicker();},'template-remove');remove.setAttribute('aria-label',`Remove ${labelFor(id)} from workout`);
+      const label=makeButton(labelFor(id),()=>{menuId=id;editId=null;renderList();},'template-exercise-name');label.setAttribute('aria-expanded',String(menuId===id));
+      if(id===cardioId){const sub=document.createElement('small');sub.textContent='Cardio tracking';label.appendChild(sub);}
+      // A native click provides an accessible alternative to long press. A
+      // stationary long press opens on release; vertical swipes still scroll.
+      let press=null,suppressClickUntil=0;
+      label.addEventListener('pointerdown',e=>{if(e.isPrimary&&e.button===0)press={id:e.pointerId,x:e.clientX,y:e.clientY,at:Date.now()};});
+      label.addEventListener('pointermove',e=>{if(press&&Math.hypot(e.clientX-press.x,e.clientY-press.y)>10)press=null;});
+      label.addEventListener('pointercancel',()=>press=null);
+      label.addEventListener('pointerup',e=>{if(press&&press.id===e.pointerId&&Date.now()-press.at>=400){suppressClickUntil=Date.now()+500;menuId=id;editId=null;renderList();}press=null;});
+      label.addEventListener('click',e=>{if(Date.now()<suppressClickUntil){e.preventDefault();e.stopImmediatePropagation();}},true);
+      label.addEventListener('contextmenu',e=>e.preventDefault());
+      const grip=makeButton('☰',()=>{},'template-grip');grip.setAttribute('aria-label',`Drag ${labelFor(id)} to reorder`);grip.title='Drag to reorder';
+      grip.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const from=ids.indexOf(id),to=e.key==='Home'?0:e.key==='End'?ids.length-1:Math.max(0,Math.min(ids.length-1,from+(e.key==='ArrowUp'?-1:1)));ids.splice(to,0,ids.splice(from,1)[0]);renderList();[...list.querySelectorAll('.template-exercise-row')].find(r=>r.dataset.id===id)?.querySelector('.template-grip')?.focus();});
+      row.append(remove,label,grip);list.appendChild(row);attachTemplateDrag(grip,row,list,ids,()=>{menuId=editId=null;renderList();});
+      if(menuId!==id)return;
+      const menu=document.createElement('div');menu.className='template-row-menu';
+      const move=to=>{ids.splice(to,0,ids.splice(ids.indexOf(id),1)[0]);menuId=editId=null;renderList();};
+      const top=makeButton('↑ Move to Top',()=>move(0)),bottom=makeButton('↓ Move to Bottom',()=>move(ids.length-1));top.disabled=i===0;bottom.disabled=i===ids.length-1;
+      menu.append(top,bottom,makeButton(id===cardioId?'Edit Cardio Type':'Edit Exercise',()=>{editId=editId===id?null:id;renderList();}),makeButton('Remove from Workout',()=>remove.click(),'danger'),makeButton('Close Options',()=>{menuId=editId=null;renderList();}));
+      if(editId===id){
+        const fields=document.createElement('div');fields.className='template-inline-edit';
+        if(id===cardioId){const f=makeField('Cardio type','select');CARDIO_TYPES.forEach(v=>{const o=document.createElement('option');o.value=o.textContent=v;f.input.appendChild(o);});f.input.value=cardioDefault;fields.append(f.wrap,makeButton('Apply',()=>{cardioDefault=f.input.value;editId=null;renderList();},'secondary-action'));}
+        else{const e=edits.get(id)||getExercise(id);const f=makeField('Exercise name','text',e.name),tracking=makeField('Tracking','select');[['weighted','Weight × reps'],['reps','Reps'],['time','Time'],['free','Free-form']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;tracking.input.appendChild(o);});tracking.input.value=e.tracking;fields.append(f.wrap,tracking.wrap,makeButton('Apply',()=>{const n=normText(f.input.value);if(!n)return showToast('Enter an exercise name.');if(appData.exerciseLibrary.some(x=>x.id!==id&&(edits.get(x.id)?.name||x.name).toLowerCase()===n.toLowerCase()))return showToast('Another exercise already uses that name.');edits.set(id,{name:n,tracking:tracking.input.value});editId=null;renderList();},'secondary-action'));}
+        menu.appendChild(fields);
+      }
+      row.appendChild(menu);
+    });
+  };
+  const addH=document.createElement('h3');addH.textContent='Add Existing Exercise';card.appendChild(addH);const picker=document.createElement('div');picker.className='exercise-picker';card.appendChild(picker);
+  renderPicker=()=>{picker.replaceChildren();if(!ids.includes(cardioId)){CARDIO_TYPES.forEach(type=>picker.appendChild(makeButton(type+' · Cardio',()=>{cardioDefault=type;ids.push(cardioId);renderList();renderPicker();},'library-chip cardio-picker-chip')));}appData.exerciseLibrary.filter(e=>!ids.includes(e.id)).sort((a,b)=>a.name.localeCompare(b.name)).forEach(e=>picker.appendChild(makeButton(edits.get(e.id)?.name||e.name,()=>{ids.push(e.id);renderList();renderPicker();},'library-chip')));};
+  renderList();renderPicker();
+  const createH=document.createElement('h3');createH.textContent='Create & Add New Exercise';card.appendChild(createH);const newName=makeField('Exercise name','text','','e.g. Incline Dumbbell Press'),tracking=makeField('Tracking','select');[['weighted','Weight × reps'],['reps','Reps'],['time','Time'],['free','Free-form']].forEach(([v,l])=>{const o=document.createElement('option');o.value=v;o.textContent=l;tracking.input.appendChild(o);});
+  card.append(newName.wrap,tracking.wrap,makeButton('＋ Create & Add Exercise',()=>{const n=normText(newName.input.value);if(!n)return showToast('Enter an exercise name first.');const ex=ensureExercise(n,tracking.input.value);if(!ids.includes(ex.id))ids.push(ex.id);newName.input.value='';renderList();renderPicker();},'secondary-action'));
+  const note=document.createElement('p');note.className='modal-help';note.textContent='Changes apply to future workouts. An in-progress workout with logged results keeps its original exercise list. Removing an exercise never deletes its history.';card.appendChild(note);
   modalActions(card,()=>{
-    const old=t.name,n=normText(name.input.value)||old;
-    if(appData.templates.some(x=>x.id!==t.id&&normText(x.name).toLowerCase()===n.toLowerCase()))return showToast("Another workout already uses that name.");
-    t.name=n;t.emoji=normText(emoji.input.value)||"🏋️";t.cardio=ids.includes(cardioId);t.cardioPosition=Math.max(0,ids.indexOf(cardioId));t.cardioDefault=cardioField.input.value;t.exerciseIds=ids.filter(x=>x!==cardioId);
+    const n=normText(name.input.value)||t.name;if(appData.templates.some(x=>x.id!==t.id&&normText(x.name).toLowerCase()===n.toLowerCase()))return showToast('Another workout already uses that name.');
+    edits.forEach((edit,id)=>{const e=getExercise(id);if(!e)return;Object.assign(e,edit);appData.workouts.forEach(w=>(w.exercises||[]).forEach(ex=>{if(ex.exerciseId===id)ex.name=edit.name;}));Object.values(appData.drafts||{}).forEach(d=>(d?.exercises||[]).forEach(ex=>{if(ex.exerciseId===id)ex.name=edit.name;}));});
+    const priorCardio=t.cardio;
+    t.name=n;t.emoji=normText(emoji.input.value)||'🏋️';t.cardio=ids.includes(cardioId);t.cardioPosition=Math.max(0,ids.indexOf(cardioId));t.cardioDefault=cardioDefault;t.exerciseIds=ids.filter(x=>x!==cardioId);
     appData.workouts.forEach(w=>{if(w.templateId===t.id)w.workoutType=n;});
-    if(appData.drafts[t.id]&&!draftHasLoggedTrainingData(appData.drafts[t.id]))appData.drafts[t.id]=syncDraftToTemplateStructure(t,appData.drafts[t.id]);
+    const draft=appData.drafts[t.id],keepDraft=draftHasLoggedTrainingData(draft);
+    if(keepDraft&&draft.cardioEnabled==null)draft.cardioEnabled=Boolean(priorCardio);
+    if(draft&&!keepDraft)appData.drafts[t.id]=syncDraftToTemplateStructure(t,draft);
     if(currentTemplateId===t.id)currentWorkoutType=n;
     saveAppData();closeModal();renderWorkoutGrid();
     if(currentTemplateId===t.id){currentDraft=appData.drafts[t.id]||freshDraft(t);appData.drafts[t.id]=currentDraft;renderDraft();}
-    renderProgress();showToast(`${n} exercises updated. History kept.`);
-  },"Save Workout Changes");
+    renderProgress();showToast(keepDraft?'Routine updated for future workouts. Current logged sets kept.':`${n} exercises updated. History kept.`);
+  },'Save Workout Changes');
 });}
 
 function openExerciseEditor(exerciseId){const e=getExercise(exerciseId);if(!e)return;openModal(card=>{
@@ -639,9 +726,11 @@ function detectNewPRs(workout,excludeWorkoutId=null){
   if(currentTemplate()?.cardio||workout.cardio){const old=cardioBestRows(loc,excludeWorkoutId);const pp=old.find(x=>x.metric==="pace"),np=paceToSeconds(workout.cardio?.pace);if(np!=null&&(!pp||np<pp.score))prs.push({kind:"cardio",name:"Fastest pace",display:`${workout.cardio.pace} /mi`,location:loc});const ps=old.find(x=>x.metric==="spm"),ns=Number(workout.cardio?.spm);if(Number.isFinite(ns)&&ns>0&&(!ps||ns>ps.score))prs.push({kind:"cardio",name:"StairMaster",display:`${ns} SPM`,location:loc});}
   return prs;
 }
-function sessionHasResults(draft){return (draft.exercises||[]).some(ex=>filledSets(ex).length)||(currentTemplate()?.cardio&&Object.entries(draft.cardio||{}).some(([k,v])=>k!=="type"&&normText(v)));}
+function sessionHasResults(draft){return (draft.exercises||[]).some(ex=>filledSets(ex).length)||Object.entries(draft.cardio||{}).some(([k,v])=>k!=="type"&&normText(v));}
 function saveWorkout(){
   saveCurrentDraft();const d=currentDraft;if(!d)return;if(!sessionHasResults(d)&&!confirm("There are no set results or cardio numbers yet. Save this workout anyway?"))return;
+  const original=d.existingWorkoutId&&appData.workouts.find(w=>w.id===d.existingWorkoutId);
+  if(original&&original.date!==d.date&&!confirm(`Change this saved workout's date from ${formatDate(original.date)} to ${formatDate(d.date)}? This updates the original workout.`))return;
   if(d.location){d.location=ensureManagedLocation(d.location);setActiveLocation(d.location);sessionLocation.value=d.location;}
   const existingId=d.existingWorkoutId||null,prs=detectNewPRs(d,existingId),now=new Date().toISOString(),id=existingId||uid("workout"),idx=appData.workouts.findIndex(w=>w.id===id),old=idx>=0?appData.workouts[idx]:null;
   const previousAchieved=Array.isArray(old?.achievedPRs)?old.achievedPRs:[];
@@ -686,7 +775,7 @@ function renderHistory(){
     actions.append(copy,edit,del);details.appendChild(summary);if(prDetails)details.appendChild(prDetails);details.append(pre,actions);historyList.appendChild(details);
   });
 }
-function workoutToDraft(w){const t=appData.templates.find(t=>t.id===w.templateId)||templateByName(w.workoutType);const blank=t?freshDraft(t):{cardio:{}};return {...blank,...w,templateId:t?.id||w.templateId,cardio:{...(blank.cardio||{}),...(w.cardio||{})},exercises:(w.exercises||[]).map(normalizeExerciseRecord),existingWorkoutId:w.id,explicitHistoryEdit:true};}
+function workoutToDraft(w){const t=appData.templates.find(t=>t.id===w.templateId)||templateByName(w.workoutType);const blank=t?freshDraft(t):{cardio:{}};return {...blank,...w,templateId:t?.id||w.templateId,cardio:{...(blank.cardio||{}),...(w.cardio||{})},exercises:(w.exercises||[]).map(normalizeExerciseRecord),cardioEnabled:w.cardioEnabled??(Object.entries(w.cardio||{}).some(([k,v])=>k!=="type"&&normText(v))||Boolean(t?.cardio)),existingWorkoutId:w.id,explicitHistoryEdit:true};}
 
 // =========================
 // PROGRESS

@@ -1,10 +1,10 @@
-const CACHE_NAME = "workout-log-v6-2026-11-24a";
+const CACHE_NAME = "workout-log-v6-refine1-2026-11-28";
 const CACHE_PREFIX = "workout-log-";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./style.css",
-  "./script.js",
+  "./style.css?v=6-refine1",
+  "./script.js?v=6-refine1",
   "./manifest.webmanifest",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
@@ -14,7 +14,7 @@ const APP_SHELL = [
 self.addEventListener("install", event => {
   event.waitUntil(
     caches.open(CACHE_NAME)
-      .then(cache => cache.addAll(APP_SHELL))
+      .then(cache => cache.addAll(APP_SHELL.map(path => new Request(path, {cache: "reload"}))))
       .then(() => self.skipWaiting())
   );
 });

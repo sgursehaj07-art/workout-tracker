@@ -87,3 +87,30 @@ body.editing-field .save-dock{display:none}
 .backup-status-card.good{border-color:#285237}
 /* v6 ordering controls */
 .reorder-item{grid-template-columns:auto minmax(0,1fr);gap:8px}.reorder-actions{grid-column:2;display:flex;flex-wrap:wrap;gap:6px}.reorder-actions button:disabled{opacity:.35}.exercise-tools{flex-wrap:wrap;justify-content:flex-end;gap:5px}.exercise-heading{flex-wrap:wrap}.cardio-tools{display:inline-flex;float:right}.card-title{min-height:36px}#cardioSection{scroll-margin-top:90px}
+
+/* v6 refinement: keep native iOS date controls within the grid. */
+.two-column > div { min-width:0; max-width:100%; }
+#workoutDate {
+  display:block; width:100%; max-width:100%; min-width:0; box-sizing:border-box;
+  -webkit-appearance:none; appearance:none; height:48px; padding:12px 13px;
+  text-align:left; font-size:16px; line-height:22px;
+}
+#workoutDate::-webkit-date-and-time-value { min-width:0; width:100%; margin:0; text-align:left; }
+#workoutDate::-webkit-datetime-edit { min-width:0; padding:0; }
+#todayButton { min-height:32px; padding:6px 8px; }
+/* Compact, touch-friendly routine editor. */
+.template-reorder-list { display:flex; flex-direction:column; gap:7px; }
+.template-exercise-row { display:grid; grid-template-columns:44px minmax(0,1fr) 44px; align-items:center; gap:6px; padding:4px; border:1px solid #33343c; border-radius:12px; background:#202127; }
+.template-exercise-row.dragging { border-color:var(--accent); background:var(--accent2); }
+.template-exercise-name { display:block; width:100%; min-height:44px; padding:8px 4px; text-align:left; font-weight:750; font-size:14px; background:transparent; overflow-wrap:anywhere; touch-action:pan-y; -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
+.template-exercise-name small { display:block; font-size:11px; color:var(--muted); margin-top:3px; font-weight:500; }
+.template-remove,.template-grip { width:44px; height:44px; border-radius:10px; background:transparent; font-size:21px; }
+.template-remove { color:var(--danger); }
+.template-grip { color:var(--muted); cursor:grab; touch-action:none; -webkit-touch-callout:none; user-select:none; -webkit-user-select:none; }
+.template-grip:active { cursor:grabbing; color:white; }
+.template-row-menu { grid-column:1/-1; display:grid; gap:5px; padding:6px; border-top:1px solid var(--border); }
+.template-row-menu > button { background:#303139; text-align:left; padding:12px; border-radius:9px; font-size:13px; min-height:44px; }
+.template-row-menu > button:disabled { opacity:.35; }
+.template-row-menu > button.danger { color:var(--danger); }
+.template-inline-edit { padding:8px; }
+.cardio-picker-chip { border:1px solid #52638d; }
