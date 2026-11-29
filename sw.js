@@ -1,10 +1,10 @@
-const CACHE_NAME = "workout-log-v6-refine1-2026-11-28";
+const CACHE_NAME = "workout-log-v6-cardio-fields-2026-11-28";
 const CACHE_PREFIX = "workout-log-";
 const APP_SHELL = [
   "./",
   "./index.html",
-  "./style.css?v=6-refine1",
-  "./script.js?v=6-refine1",
+  "./style.css?v=6-cardio-fields",
+  "./script.js?v=6-cardio-fields",
   "./manifest.webmanifest",
   "./apple-touch-icon.png",
   "./icons/icon-192.png",
