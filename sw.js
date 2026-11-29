@@ -1,4 +1,4 @@
-const CACHE_NAME = "workout-log-v5-fix-2026-09-18a";
+const CACHE_NAME = "workout-log-v6-2026-11-24a";
 const CACHE_PREFIX = "workout-log-";
 const APP_SHELL = [
   "./",

@@ -85,3 +85,5 @@ body.editing-field .save-dock{display:none}
 /* Checkpoint 2 — backup status */
 .backup-status-card.warning{border-color:#5f5125;background:linear-gradient(135deg,#221f16,var(--card))}
 .backup-status-card.good{border-color:#285237}
+/* v6 ordering controls */
+.reorder-item{grid-template-columns:auto minmax(0,1fr);gap:8px}.reorder-actions{grid-column:2;display:flex;flex-wrap:wrap;gap:6px}.reorder-actions button:disabled{opacity:.35}.exercise-tools{flex-wrap:wrap;justify-content:flex-end;gap:5px}.exercise-heading{flex-wrap:wrap}.cardio-tools{display:inline-flex;float:right}.card-title{min-height:36px}#cardioSection{scroll-margin-top:90px}
